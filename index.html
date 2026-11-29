@@ -2978,14 +2978,15 @@ $('#lotPhotos').addEventListener('change', async (e) => {
       }
     } catch (err) {
       echecs++;
-      if (/code d'accès/.test(err.message)) { lotStatut('La recherche a échoué : ' + err.message, true); break; }
+      // Accès refusé ou plafond (à 0 $ : la recherche passe par son Claude) : inutile d'essayer les photos suivantes
+      if (/plafond|code d'accès|autorisé/.test(err.message)) { lotStatut('La recherche a échoué : ' + err.message, true); break; }
     }
     afficherLot();
   }
   lotOccupe = false;
   lotProgression(0, 0);
   afficherLot();
-  if (!/code d'accès/.test($('#lotStatus').textContent)) {
+  if (!/plafond|code d'accès|autorisé/.test($('#lotStatus').textContent)) {
     const msg = [`${trouves} vin${trouves > 1 ? 's' : ''} repéré${trouves > 1 ? 's' : ''}.`];
     if (illisibles) msg.push(`${illisibles} bouteille${illisibles > 1 ? 's' : ''} illisible${illisibles > 1 ? 's' : ''} (à ajouter à la main ou à reprendre en photo).`);
     if (echecs) msg.push(`${echecs} photo${echecs > 1 ? 's' : ''} n'a pas pu être lue.`);
