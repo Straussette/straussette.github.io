@@ -14,9 +14,9 @@ Ce fichier sert à passer le travail d'une conversation à une autre, et d'une p
 
 - **App** : https://macave.pstrauss.org (GitHub Pages, branche `main`). Un seul fichier `index.html` (~6 000 lignes, HTML + CSS + JS sans dépendance). Version visible dans `<meta name="app-version">`.
 - **Connecteur Claude** (`supabase/functions/ma-cave-mcp`) : version 1.8.1, déployé en version 14 dans Supabase (à revérifier avec `get_edge_function`). Trois comptes l'utilisaient fin novembre.
-- **Fonction payante** (`supabase/functions/chercher-vin`) : appelle l'API Claude, avec un plafond de 5 $ par mois et par membre. On pousse désormais tout le monde vers son propre Claude (gratuit pour l'app).
+- **Fonction payante** (`supabase/functions/chercher-vin`) : appelle l'API Claude. Coupée depuis le 29 novembre 2026 : plafond à 0 $ pour tous les membres sauf Paul (rouvrable compte par compte dans l'écran d'administration). Tout passe par le Claude de chacun (gratuit pour l'app). Si `recherches` reste vide pendant un mois, on supprime la fonction, son secret `ANTHROPIC_API_KEY` et le code payant d'`index.html`.
 - **Base** : Supabase, projet `axioguzxjiowpyvqmobo` (le schéma, les règles RLS et les RPC ne sont pas dans le dépôt, voir `CLAUDE.md`).
-- **Comptes** : une dizaine. Trois caves sont vraiment remplies (Paul, Romain, delmas). L'administrateur est Paul (table `admins`). Les « membres » (table `membres`) ont droit à la recherche payante et écrivent dans le catalogue partagé.
+- **Comptes** : une dizaine. Trois caves sont vraiment remplies (Paul, Romain, delmas). L'administrateur est Paul (table `admins`). Les « membres » (table `membres`) écrivent dans le catalogue partagé, et ont droit à la recherche payante seulement si leur plafond n'est pas à 0 $ (tous à 0 sauf Paul depuis le 29 novembre).
 
 ### Ce qui a été fait récemment (novembre)
 - Connecteur Claude : chacun branche sa cave dans son Claude. Les photos et listes sont déposées par l'app (`imports`), Claude les lit et propose, l'utilisateur valide dans l'app.

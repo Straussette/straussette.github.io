@@ -78,7 +78,7 @@ Il n'y a ni build, ni gestionnaire de paquets, ni linter, ni tests.
   - `domaine` : présentation d'un domaine (recherche web), pour les vins sans `domaineInfo`.
 - Chaque traitement demande à Claude une réponse uniquement en JSON, lue par `extraireJSON()`. Si la forme du JSON change dans une consigne, il faut mettre à jour le code correspondant dans `index.html`, et inversement.
 - Chaque appel est noté dans la table `recherches` avec son coût réel en dollars (`cout_usd`, calculé par `appelerClaude()` à partir de l'usage renvoyé par l'API et des tarifs `PRIX`). Un échec de cette écriture ne bloque rien.
-- Plafond par compte : `membres.plafond_usd` (5 $ par défaut, `null` = illimité). Avant chaque appel, la fonction compare la dépense du mois (`depense_mois()`) au plafond et répond 402 (`code: "PLAFOND"`) s'il est atteint. Si le modèle change, mettre à jour `PRIX`.
+- Plafond par compte : `membres.plafond_usd` (`null` = illimité). Depuis le 29 novembre 2026, il vaut 0 $ pour tous les membres sauf l'administrateur, et 0 $ par défaut : la recherche payante est coupée, chacun passe par son Claude. Un plafond à 0 répond tout de suite 402 (`code: "PLAFOND"`) avec un message qui oriente vers « Brancher mon Claude » (le mot « plafond » y reste : l'app s'en sert pour arrêter une lecture en plusieurs parties). Sinon, la fonction compare la dépense du mois (`depense_mois()`) au plafond et répond 402 s'il est atteint. L'administrateur peut rouvrir l'accès à un compte depuis l'écran d'administration. Si le modèle change, mettre à jour `PRIX`.
 - Le modèle utilisé est défini par la constante `MODELE`.
 
 ### Connecteur Claude (`ma-cave-mcp`)
