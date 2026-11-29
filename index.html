@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7b1e3a">
-<meta name="app-version" content="2026-11-28.2">
+<meta name="app-version" content="2026-11-29.1">
 <title>Ma Cave</title>
 <style>
   /* ---------- Couleurs (clair / sombre) ---------- */
@@ -944,6 +944,7 @@ let filtre = 'Tous';     // couleur sélectionnée
 let editingId = null;    // id de la bouteille en cours de modification
 let pendingPhoto = null; // photo choisie dans le formulaire
 let photoFichier = null; // le fichier d'origine, pour l'envoyer à Claude
+let demanderFicheApres = false; // sans recherche de l'app : fiche demandée gratuitement à l'enregistrement
 
 /* ---------- Stockage (IndexedDB) ---------- */
 function openDB() {
@@ -1558,8 +1559,11 @@ function ouvrirFormulaire(b = null, { ailleurs = false } = {}) {
   // Avec Claude par défaut, la recherche passe par son Claude ; celle de l'app (payante) reste en lien discret
   const viaClaude = claudeParDefaut();
   $('#btnSearch').textContent = viaClaude ? '🤖 Avec mon Claude' : '🔍 Rechercher';
-  $('#btnSearchApp').hidden = !viaClaude;
-  $('#searchHelp').textContent = !viaClaude ? 'Ou tapez quelques mots. Recherche ≈ 20 à 30 s ; vérifiez la fiche avant d\'enregistrer.'
+  $('#btnSearchApp').hidden = !viaClaude || rechercheApp === false;
+  $('#btnGarde').hidden = rechercheFermee(); // garde affinée : recherche de l'app ou Claude seulement
+  demanderFicheApres = false;
+  $('#searchHelp').textContent = rechercheFermee() ? 'Tapez quelques mots : la fiche est cherchée dans les fiches partagées. Introuvable ? Elle sera demandée gratuitement.'
+    : !viaClaude ? 'Ou tapez quelques mots. Recherche ≈ 20 à 30 s ; vérifiez la fiche avant d\'enregistrer.'
     : b ? 'Votre Claude cherche la fiche et l\'enregistre dans votre cave (gratuit).'
     : modeAilleurs ? 'Remplissez au moins le domaine ou l\'appellation : la dégustation est notée, puis votre Claude complète la fiche (gratuit).'
     : 'Photo ou quelques mots : votre Claude lit, cherche la fiche, et vous validez l\'ajout ici (gratuit).';
@@ -1646,8 +1650,22 @@ function oublierCode() {
   try { localStorage.removeItem('ma-cave-code'); } catch {}
 }
 
+// Recherche de l'app (payante) : ouverte seulement si le plafond du compte n'est pas à 0 $ (membres.plafond_usd ;
+// null = illimité). null tant que ce n'est pas lu : c'est alors la fonction serveur qui tranche.
+let rechercheApp = null;
+const SANS_RECHERCHE = 'plafond à 0 $ : cette recherche passe par votre Claude, gratuitement (Mon compte → 🤖 Brancher mon Claude). Pour la fiche d\'un vin, vous pouvez aussi la demander gratuitement : « 🤝 Demander la fiche » sur sa page.';
+// Ni recherche de l'app, ni Claude par défaut : on propose les demandes gratuites
+const rechercheFermee = () => !!session && rechercheApp === false && !claudeParDefaut();
+async function lireAccesRecherche() {
+  try {
+    const l = ((await sbFetch('/rest/v1/membres?select=plafond_usd&limit=1')) || [])[0];
+    rechercheApp = !!l && (l.plafond_usd === null || Number(l.plafond_usd) > 0);
+  } catch { rechercheApp = null; }
+}
+
 // Appel à la fonction Supabase (recherche ou détection), avec gestion du code d'accès
 async function appelerAPI(corps, code) {
+  if (session && rechercheApp === false) throw new Error(SANS_RECHERCHE);
   const entetes = { 'Content-Type': 'application/json' };
   const tok = session ? await jeton() : null;
   if (tok) entetes.Authorization = 'Bearer ' + tok;
@@ -1945,6 +1963,7 @@ async function rechercherVin({ payant = false } = {}) {
       }
     }
     if (viaClaude) return await confierAClaude(requete, !!image);
+    if (rechercheFermee()) return await demanderSansRecherche();
     statutRecherche(image ? 'Lecture de l\'étiquette et recherche sur internet…' : 'Recherche en cours sur internet…', false, true);
     const f = await appelerAPI(image ? { requete, image } : { requete }, code);
     if (!f.trouve) {
@@ -1962,6 +1981,22 @@ async function rechercherVin({ payant = false } = {}) {
   } finally {
     bouton.disabled = false;
   }
+}
+
+// Sans recherche de l'app ni Claude : la fiche est demandée gratuitement (file traitée par l'administrateur).
+// Bouteille existante : tout de suite ; nouvel ajout : à l'enregistrement ; vin goûté ailleurs : depuis sa page.
+async function demanderSansRecherche() {
+  if (editingId) {
+    const b = bottles.find((x) => x.id === editingId);
+    if (!b || !cleCatalogue(b)) return statutRecherche('Indiquez au moins le domaine ou l\'appellation, enregistrez, puis demandez la fiche depuis la page du vin.', true);
+    // Vin modifié sans être enregistré : on demanderait la fiche de l'ancien vin
+    if (cleCatalogue({ ...b, ...lireFormulaire() }) !== cleCatalogue(b)) return statutRecherche('Enregistrez d\'abord vos modifications, puis demandez la fiche depuis la page du vin.', true);
+    await demanderRecherches([b], 'vin');
+    return statutRecherche('🤝 Pas encore de fiche partagée : elle est demandée gratuitement et s\'ajoutera toute seule à votre cave.');
+  }
+  if (modeAilleurs) return statutRecherche('Pas encore de fiche partagée pour ce vin. Enregistrez la dégustation, puis touchez « 🤝 Demander la fiche (gratuit) » sur sa page, ou branchez votre Claude.');
+  demanderFicheApres = true;
+  statutRecherche('🤝 Pas encore de fiche partagée : remplissez le domaine, l\'appellation et le millésime, puis enregistrez. La fiche sera demandée gratuitement et s\'ajoutera toute seule.');
 }
 
 // Recherche confiée à son Claude (gratuit pour l'app). Claude ne peut pas remplir ce formulaire :
@@ -2101,7 +2136,8 @@ $('#photo').addEventListener('change', async (e) => {
   photoFichier = file;
   // Nouvelle bouteille : on lance directement la recherche à partir de l'étiquette
   // (avec Claude par défaut, seulement pour un ajout : la photo part chez Claude)
-  if (claudeParDefaut()) { if (!editingId && !modeAilleurs) rechercherVin(); }
+  if (rechercheFermee()) statutRecherche('Photo ajoutée. Pour lire l\'étiquette toute seule, branchez votre Claude (gratuit). Sinon, tapez le domaine, l\'appellation et le millésime ci-dessous.');
+  else if (claudeParDefaut()) { if (!editingId && !modeAilleurs) rechercherVin(); }
   else if (!editingId) rechercherVin();
 });
 
@@ -2143,6 +2179,12 @@ $('#form').addEventListener('submit', async (e) => {
   await enregistrer();
   $('#dlg').close();
   afficher();
+  // Fiche introuvable dans les fiches partagées : demande gratuite, une fois le vin enregistré
+  if (demanderFicheApres && !data.description) {
+    demanderFicheApres = false;
+    const b = bottles.find((x) => cleVin(x) === cleVin(data));
+    if (b && cleCatalogue(b)) demanderRecherches([b], 'vin').then(() => { toast('🤝 Fiche demandée gratuitement : elle s\'ajoutera toute seule.'); afficher(); }).catch(() => {});
+  }
 });
 
 // Enregistre un vin bu ailleurs : s'il est déjà connu (en cave ou déjà goûté), la date s'ajoute à son
@@ -2590,7 +2632,7 @@ function afficherVue(message = '', erreur = false, enCours = false) {
       <div class="actions" style="margin:0; flex-wrap:wrap">
         ${claudeParDefaut()
           ? `<button type="button" class="btn ${b.garde ? 'secondary' : 'primary'} petit-btn" data-vue="claudeGarde">🤖 ${b.garde ? 'Mettre à jour la garde' : 'Affiner la garde'} avec mon Claude</button>`
-          : `<button type="button" class="btn ${b.garde ? 'secondary' : 'primary'} petit-btn" data-vue="garde">🎯 ${b.garde ? 'Mettre à jour la garde' : 'Affiner la garde'}</button>`}
+          : rechercheFermee() ? '' : `<button type="button" class="btn ${b.garde ? 'secondary' : 'primary'} petit-btn" data-vue="garde">🎯 ${b.garde ? 'Mettre à jour la garde' : 'Affiner la garde'}</button>`}
         <button type="button" class="btn secondary petit-btn" data-vue="degust">📝 Noter une dégustation</button>
       </div>
       <p class="search-status${erreur ? ' err' : ''}" ${message ? '' : 'hidden'}>${enCours ? '<span class="spin"></span>' : ''}${esc(message)}</p>
@@ -2608,7 +2650,7 @@ function afficherVue(message = '', erreur = false, enCours = false) {
         <div class="actions" style="margin:0; flex-wrap:wrap">
           ${claudeParDefaut() ? '<button type="button" class="btn primary petit-btn" data-vue="claudeFiche">🤖 Rechercher avec mon Claude</button>' : ''}
           ${!b.demandeFiche && cleCatalogue(b) ? '<button type="button" class="btn secondary petit-btn" data-vue="demanderFiche">🤝 Demander la fiche (gratuit)</button>' : ''}
-          <button type="button" class="link" data-vue="modifier">🔍 Rechercher ${claudeParDefaut() ? 'dans l\'app' : 'tout de suite'} (≈ 0,07 $)</button>
+          ${rechercheApp === false ? '' : `<button type="button" class="link" data-vue="modifier">🔍 Rechercher ${claudeParDefaut() ? 'dans l\'app' : 'tout de suite'} (≈ 0,07 $)</button>`}
         </div></section>`}
 
     <section>
@@ -2619,7 +2661,7 @@ function afficherVue(message = '', erreur = false, enCours = false) {
              ${claudeParDefaut() ? '<button type="button" class="btn primary petit-btn" data-vue="claudeDomaine">🤖 Présenter avec mon Claude</button>' : ''}
              ${b.demandeDomaine ? `<span class="petit">⏳ Présentation demandée le ${fmtDate(b.demandeDomaine)}.</span>`
                : '<button type="button" class="btn secondary petit-btn" data-vue="demanderDomaine">🤝 Demander (gratuit)</button>'}
-             <button type="button" class="link" data-vue="domaine">🏡 Chercher ${claudeParDefaut() ? 'dans l\'app' : 'tout de suite'} (≈ 0,04 $)</button></div>` : ''}`}
+             ${rechercheApp === false ? '' : `<button type="button" class="link" data-vue="domaine">🏡 Chercher ${claudeParDefaut() ? 'dans l\'app' : 'tout de suite'} (≈ 0,04 $)</button>`}</div>` : ''}`}
     </section>
 
     ${b.notes ? `<section><h3>Mes notes</h3><p style="white-space:pre-wrap; margin:0">${esc(b.notes)}</p></section>` : ''}
@@ -2835,6 +2877,8 @@ $('#btnAdd').onclick = () => ouvrirAjout();
 let lot = [];          // vins détectés, en attente de validation
 let lotOccupe = false; // détection ou ajout en cours
 let lotFiches = null;  // recherche des fiches : null = cochée par défaut, sinon le choix de l'utilisateur
+// Recherche de l'app fermée et pas de Claude par défaut : ni lecture de photos ni de listes dans l'app
+const SANS_LECTURE = 'La lecture des photos et des listes passe par votre Claude, gratuitement : Mon compte → 🤖 Brancher mon Claude. Sinon, ajoutez vos vins à la main : leurs fiches pourront être demandées gratuitement.';
 let lotSansFiche = []; // vins ajoutés sans fiche, qu'on peut demander gratuitement
 let lotImportId = null; // lecture proposée par Claude (table imports), terminée à la validation
 const COUT_FICHE = 0.07; // coût moyen d'une recherche de fiche, en dollars
@@ -2912,9 +2956,9 @@ function afficherLot() {
   const n = choisis.reduce((s, v) => s + v.nombre, 0);
   // Recherche internet des fiches (cochée par défaut), seulement pour les vins qui n'en ont pas déjà une
   const aChercher = choisis.filter((v) => !v.fiche);
-  $('#lotFichesBloc').hidden = !aChercher.length;
+  $('#lotFichesBloc').hidden = !aChercher.length || rechercheApp === false;
   $('#lotFiches').disabled = lotOccupe;
-  $('#lotFiches').checked = lotFiches ?? !claudeParDefaut();
+  $('#lotFiches').checked = rechercheApp !== false && (lotFiches ?? !claudeParDefaut());
   $('#lotFichesTxt').textContent = claudeParDefaut()
     ? `Chercher ${aChercher.length > 1 ? `les ${aChercher.length} fiches manquantes` : 'la fiche manquante'} dans l'app (payant, environ ${fmtUsd(aChercher.length * COUT_FICHE)}). Sinon, votre Claude pourra ${aChercher.length > 1 ? 'les' : 'la'} compléter après l'ajout (gratuit).`
     : `Compléter ${aChercher.length < choisis.length ? (aChercher.length > 1 ? `les ${aChercher.length} vins sans fiche` : 'le vin sans fiche') : 'chaque vin'} par une recherche internet (description, garde, accords, prix du marché) — environ ${fmtUsd(aChercher.length * COUT_FICHE)}. Sinon, ils sont ajoutés tels quels et vous pourrez lancer 🔍 Rechercher plus tard, vin par vin.`;
@@ -2952,6 +2996,7 @@ $('#lotPhotos').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!fichiers.length || lotOccupe) return;
   if (claudeParDefaut()) return lotViaClaude(fichiers);
+  if (rechercheFermee()) return lotStatut(SANS_LECTURE, true);
   const code = codeAcces();
   if (!code) { lotStatut('Un code d\'accès est nécessaire.', true); return; }
 
@@ -3026,6 +3071,7 @@ $('#lotListe').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!fichiers.length || lotOccupe) return;
   if (claudeParDefaut()) return lotViaClaude(fichiers);
+  if (rechercheFermee()) return lotStatut(SANS_LECTURE, true);
   const code = codeAcces();
   if (!code) return;
   lotOccupe = true;
@@ -3353,6 +3399,7 @@ async function jeton() {
 
 function fermerSession() {
   session = null;
+  rechercheApp = null; // relu pour le prochain compte connecté
   ecrireLocal('ma-cave-session', null);
 }
 
@@ -4585,6 +4632,7 @@ async function majOnglets() {
     estAdmin = Array.isArray(r) && r.length > 0;
   } catch { estAdmin = false; }
   $('#ongletAdmin').hidden = !estAdmin;
+  await lireAccesRecherche();
 }
 
 /* =========================================================
@@ -4912,11 +4960,11 @@ function afficherCommande() {
       ${peutChoisir ? `
       <div class="cmd-form" id="formVin">
         <strong style="font-size:.95rem">Ajouter un vin</strong>
-        <div class="search-row">
+        ${(claudeParDefaut() && jeSuisOrga) || rechercheApp !== false ? `<div class="search-row">
           <input id="cv-q" placeholder="ex. Jamet Côte-Rôtie 2022" autocomplete="off">
           <button type="button" class="btn secondary petit-btn" data-act="chercherVin">${claudeParDefaut() && jeSuisOrga ? '🤖' : '🔍'}</button>
-        </div>
-        ${claudeParDefaut() && jeSuisOrga ? '<button type="button" class="link" data-act="chercherVinApp" style="justify-self:start">ou chercher dans l\'app (≈ 0,07 $)</button>' : ''}
+        </div>` : '<p class="petit" style="margin:0">Saisissez le vin ci-dessous ; sa fiche pourra être demandée gratuitement.</p>'}
+        ${claudeParDefaut() && jeSuisOrga && rechercheApp !== false ? '<button type="button" class="link" data-act="chercherVinApp" style="justify-self:start">ou chercher dans l\'app (≈ 0,07 $)</button>' : ''}
         <input id="cv-domaine" placeholder="Domaine" autocomplete="off">
         <div class="lot-row"><input id="cv-appellation" placeholder="Appellation" autocomplete="off"><input id="cv-millesime" type="number" inputmode="numeric" placeholder="Millésime"></div>
         <div class="lot-row"><input id="cv-cuvee" placeholder="Cuvée (facultatif)" autocomplete="off"><input id="cv-prix" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Prix €"></div>
