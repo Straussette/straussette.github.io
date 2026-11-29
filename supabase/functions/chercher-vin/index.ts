@@ -627,6 +627,14 @@ Deno.serve(async (req) => {
   }
   // Plafond de dépense mensuel du compte
   if (membre && membre.plafond !== null) {
+    // Plafond à 0 : la recherche dans l'app est coupée, on oriente vers son propre Claude (gratuit).
+    // Le mot « plafond » sert à l'app pour arrêter une lecture en plusieurs parties.
+    if (membre.plafond <= 0) {
+      return reponse({
+        erreur: "plafond à 0 $ : cette fonction passe désormais par votre Claude, gratuitement (Mon compte → 🤖 Brancher mon Claude).",
+        code: "PLAFOND",
+      }, 402, cors);
+    }
     const depense = await depenseMois(req);
     if (depense >= membre.plafond) {
       const f = (x: number) => x.toFixed(2).replace(".", ",");
