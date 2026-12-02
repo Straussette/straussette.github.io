@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7b1e3a">
-<meta name="app-version" content="2026-11-29.1">
+<meta name="app-version" content="2026-12-02.1">
 <title>Ma Cave</title>
 <style>
   /* ---------- Couleurs (clair / sombre) ---------- */
@@ -807,6 +807,7 @@
       </div>
       <p class="search-help" id="searchHelp">Ou tapez quelques mots. Recherche ≈ 20 à 30 s ; vérifiez la fiche avant d'enregistrer.</p>
       <button type="button" class="link" id="btnSearchApp" hidden>ou chercher dans l'app (≈ 0,07 $)</button>
+      <a class="btn primary" id="claudeLienForm" target="_blank" rel="noopener" hidden>🤖 Ouvrir Claude</a>
       <p class="search-status" id="searchStatus" hidden></p>
     </div>
 
@@ -945,6 +946,7 @@ let editingId = null;    // id de la bouteille en cours de modification
 let pendingPhoto = null; // photo choisie dans le formulaire
 let photoFichier = null; // le fichier d'origine, pour l'envoyer à Claude
 let demanderFicheApres = false; // sans recherche de l'app : fiche demandée gratuitement à l'enregistrement
+let degustImport = null; // dégustation hors cave identifiée par Claude : {id, date} de l'import, clos à l'enregistrement
 
 /* ---------- Stockage (IndexedDB) ---------- */
 function openDB() {
@@ -1561,11 +1563,13 @@ function ouvrirFormulaire(b = null, { ailleurs = false } = {}) {
   $('#btnSearch').textContent = viaClaude ? '🤖 Avec mon Claude' : '🔍 Rechercher';
   $('#btnSearchApp').hidden = !viaClaude || rechercheApp === false;
   $('#btnGarde').hidden = rechercheFermee(); // garde affinée : recherche de l'app ou Claude seulement
+  $('#claudeLienForm').hidden = true;
+  degustImport = null;
   demanderFicheApres = false;
   $('#searchHelp').textContent = rechercheFermee() ? 'Tapez quelques mots : la fiche est cherchée dans les fiches partagées. Introuvable ? Elle sera demandée gratuitement.'
     : !viaClaude ? 'Ou tapez quelques mots. Recherche ≈ 20 à 30 s ; vérifiez la fiche avant d\'enregistrer.'
     : b ? 'Votre Claude cherche la fiche et l\'enregistre dans votre cave (gratuit).'
-    : modeAilleurs ? 'Remplissez au moins le domaine ou l\'appellation : la dégustation est notée, puis votre Claude complète la fiche (gratuit).'
+    : modeAilleurs ? 'Photo de l\'étiquette ou quelques mots : votre Claude identifie le vin et cherche sa fiche, puis vous enregistrez la dégustation ici (gratuit).'
     : 'Photo ou quelques mots : votre Claude lit, cherche la fiche, et vous validez l\'ajout ici (gratuit).';
   $('#dlg').showModal();
 }
@@ -1999,6 +2003,45 @@ async function demanderSansRecherche() {
   statutRecherche('🤝 Pas encore de fiche partagée : remplissez le domaine, l\'appellation et le millésime, puis enregistrez. La fiche sera demandée gratuitement et s\'ajoutera toute seule.');
 }
 
+// Vin goûté hors de sa cave, encore sans nom : photo ou texte déposés dans « imports », marqués
+// « degustation-hors-cave » (nom des fichiers, lu par verifierPropositions() sur tout appareil).
+// Lieu, état, note et avis sont gardés sur l'appareil en attendant la lecture de Claude.
+const PREFIXE_DEGUSTATION = 'degustation-hors-cave';
+const cleDegustation = (id) => 'ma-cave-degustation-' + id;
+async function degusterViaClaude(requete, avecPhoto) {
+  const fichiers = [];
+  if (avecPhoto && photoFichier) fichiers.push(new File([photoFichier], PREFIXE_DEGUSTATION + '.jpg', { type: photoFichier.type || 'image/jpeg' }));
+  if (requete && !(avecPhoto && photoFichier)) fichiers.push(new File([`Vin dégusté hors de ma cave : ${requete}\n`], PREFIXE_DEGUSTATION + '.txt', { type: 'text/plain' }));
+  if (!fichiers.length) return statutRecherche('Prenez l\'étiquette en photo, ou tapez quelques mots.', true);
+  statutRecherche('Envoi à votre Claude…', false, true);
+  try {
+    const id = await deposerPourClaude(fichiers, 'cave');
+    const details = { date: new Date().toISOString(), lieu: $('#a-lieu').value, etat: $('#a-etat').value, sur20: $('#a-sur20').value, avis: $('#a-avis').value,
+      photo: pendingPhoto && pendingPhoto.length < 600000 ? pendingPhoto : null };
+    try { localStorage.setItem(cleDegustation(id), JSON.stringify(details)); } catch {}
+    $('#claudeLienForm').href = lienClaude(`Dans Ma Cave, traite l'import ${id} : c'est un vin que je déguste HORS de ma cave (chez des amis, au restaurant), pas un achat. Lis-le avec lire_import, identifie le vin (domaine, cuvée, appellation, millésime, couleur, format), cherche sa fiche sur le web et présente le domaine s'il est inconnu de ma cave, puis envoie-le avec proposer_vins (quantité 1). Je noterai la dégustation dans l'app.`);
+    $('#claudeLienForm').hidden = false;
+    statutRecherche('✓ Envoyé. Ouvrez Claude : il identifie le vin et cherche sa fiche. Revenez ensuite ici : la dégustation s\'ouvrira remplie, à vérifier et enregistrer.');
+  } catch (err) {
+    statutRecherche('Envoi impossible : ' + err.message, true);
+  }
+}
+const estDegustation = (imp) => imp.but !== 'commande' && (imp.fichiers || []).some((f) => String(f.nom || '').startsWith(PREFIXE_DEGUSTATION));
+// Lecture de Claude revenue : le formulaire « goûté ailleurs » s'ouvre rempli
+function proposerDegustation(imp) {
+  const v = imp.resultat.vins[0];
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem(cleDegustation(imp.id)) || '{}'); } catch {}
+  ouvrirFormulaire(null, { ailleurs: true });
+  remplirFormulaireFiche({ ...v, ...(v.fiche || {}), domaineInfo: v.domaineInfo || v.fiche?.domaineInfo || '', domaineSite: v.domaineSite || v.fiche?.domaineSite || '' });
+  if (!v.fiche?.description && !v.domaineInfo) { ficheEnCours = null; afficherFiche(null); }
+  if (v.format) $('#f-format').value = formatNormalise(v.format) || $('#f-format').value;
+  $('#a-lieu').value = d.lieu || ''; $('#a-etat').value = d.etat || 'point'; $('#a-sur20').value = d.sur20 || ''; $('#a-avis').value = d.avis || '';
+  if (d.photo) { pendingPhoto = d.photo; montrerPhoto(d.photo); }
+  degustImport = { id: imp.id, date: d.date || null };
+  statutRecherche(`📥 Votre Claude a identifié ce vin${imp.resultat.remarques ? ` (${imp.resultat.remarques})` : ''}. Vérifiez, complétez votre avis, puis enregistrez la dégustation.`);
+}
+
 // Recherche confiée à son Claude (gratuit pour l'app). Claude ne peut pas remplir ce formulaire :
 // - bouteille existante : Claude enregistre la fiche par son id, après l'enregistrement du formulaire ;
 // - vin goûté ailleurs : la dégustation est notée, puis Claude complète la fiche ;
@@ -2014,10 +2057,8 @@ async function confierAClaude(requete, avecPhoto) {
   }
   if (modeAilleurs) {
     const v = lireFormulaire();
-    if (!v.domaine && !v.appellation) {
-      statutRecherche('Indiquez au moins le domaine ou l\'appellation ci-dessous : la dégustation sera notée, puis votre Claude complétera la fiche.', true);
-      return;
-    }
+    // Pas encore de nom : la photo (ou le texte) part chez Claude, qui identifie le vin ; la dégustation s'ouvre remplie au retour
+    if (!v.domaine && !v.appellation) return degusterViaClaude(requete, avecPhoto);
     ouvrirDansClaude(`Dans Ma Cave, je viens de noter la dégustation d'un vin goûté hors de ma cave : « ${nomVin(v)} »${requete && !avecPhoto ? ` (je l'avais cherché ainsi : « ${requete} »)` : ''}. Retrouve-le avec ma_cave (inclure_bus: true ; il est marqué hors_cave, à 0 bouteille ; s'il n'apparaît pas encore, attends quelques secondes et réessaie), cherche sa fiche sur le web (description, cépages, accords, service, apogée, fenêtre de dégustation, prix du marché, avec tes sources) et enregistre-la avec enregistrer_fiche.`);
     $('#form').requestSubmit();
     return;
@@ -2137,14 +2178,26 @@ $('#photo').addEventListener('change', async (e) => {
   // Nouvelle bouteille : on lance directement la recherche à partir de l'étiquette
   // (avec Claude par défaut, seulement pour un ajout : la photo part chez Claude)
   if (rechercheFermee()) statutRecherche('Photo ajoutée. Pour lire l\'étiquette toute seule, branchez votre Claude (gratuit). Sinon, tapez le domaine, l\'appellation et le millésime ci-dessous.');
-  else if (claudeParDefaut()) { if (!editingId && !modeAilleurs) rechercherVin(); }
+  else if (claudeParDefaut()) {
+    // Vin goûté ailleurs déjà nommé : pas d'envoi automatique (on enregistrerait avant l'avis)
+    const v = lireFormulaire();
+    if (!editingId && !(modeAilleurs && (v.domaine || v.appellation))) rechercherVin();
+  }
   else if (!editingId) rechercherVin();
 });
 
 $('#qMinus').onclick = () => { const i = $('#f-quantite'); i.value = Math.max(0, (parseInt(i.value, 10) || 0) - 1); };
 $('#qPlus').onclick = () => { const i = $('#f-quantite'); i.value = (parseInt(i.value, 10) || 0) + 1; };
 $('#btnCancel').onclick = () => $('#dlg').close();
-$('#dlg').addEventListener('close', () => { modeAilleurs = false; });
+$('#dlg').addEventListener('close', () => {
+  modeAilleurs = false;
+  if (!degustImport) return;
+  const id = degustImport.id;
+  degustImport = null;
+  if (!confirm('Abandonner ce vin identifié par votre Claude ?\n\nOK : abandonner (il ne reviendra plus).\nAnnuler : le garder pour plus tard.')) { propositionsVues.delete(id); return; }
+  try { localStorage.removeItem(cleDegustation(id)); } catch {}
+  terminerImport(id);
+});
 
 $('#form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -2190,7 +2243,7 @@ $('#form').addEventListener('submit', async (e) => {
 // Enregistre un vin bu ailleurs : s'il est déjà connu (en cave ou déjà goûté), la date s'ajoute à son
 // journal sans toucher au stock ; sinon il est créé à 0 bouteille, marqué horsCave
 async function enregistrerAilleurs(data) {
-  const quand = new Date().toISOString();
+  const quand = degustImport?.date || new Date().toISOString();
   const lieu = $('#a-lieu').value.trim().slice(0, 80);
   const sur20 = parseFloat(String($('#a-sur20').value).replace(',', '.'));
   const degust = { date: quand, etat: $('#a-etat').value || 'point', note: $('#a-avis').value.trim().slice(0, 300),
@@ -2212,6 +2265,12 @@ async function enregistrerAilleurs(data) {
   b.degustations = [...(b.degustations || []), ...(data.degustations || []).filter((d) => !(b.degustations || []).includes(d)), degust];
   await enregistrer();
   modeAilleurs = false;
+  if (degustImport) {
+    const id = degustImport.id;
+    degustImport = null;
+    try { localStorage.removeItem(cleDegustation(id)); } catch {}
+    terminerImport(id);
+  }
   $('#dlg').close();
   afficher();
   if (vueActive === 'bues') afficherBues();
@@ -4064,6 +4123,12 @@ async function verifierPropositions() {
   try { lignes = (await sbFetch('/rest/v1/imports?select=id,but,commande_id,fichiers,resultat&statut=eq.attente&resultat=not.is.null&order=cree')) || []; } catch { return; }
   const imp = lignes.find((l) => !propositionsVues.has(l.id) && Array.isArray(l.resultat?.vins) && l.resultat.vins.length);
   if (!imp) return;
+  if (estDegustation(imp)) {
+    if ($('#dlg').open) return; // un formulaire est déjà ouvert : on attend
+    propositionsVues.add(imp.id);
+    fichiersImports.set(imp.id, imp.fichiers || []);
+    return proposerDegustation(imp);
+  }
   // Une liste d'ajout ou une proposition de commande est déjà en cours : on attend qu'elle soit finie
   if (imp.but !== 'commande' && lot.some((v) => !v.etat)) return;
   if (imp.but === 'commande' && propale) return;
