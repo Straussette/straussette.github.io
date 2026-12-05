@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7b1e3a">
-<meta name="app-version" content="2026-12-05.1">
+<meta name="app-version" content="2026-12-05.2">
 <title>Ma Cave</title>
 <style>
   /* ---------- Couleurs (clair / sombre) ---------- */
@@ -209,6 +209,20 @@
   .graphe .seg-rouge { fill:var(--seg-rouge); } .graphe .seg-blanc { fill:var(--seg-blanc); } .graphe .seg-rose { fill:var(--seg-rose); }
   .graphe .seg-r1 { fill:var(--seg-r1); } .graphe .seg-r2 { fill:var(--seg-r2); } .graphe .seg-r3 { fill:var(--seg-r3); }
   .graphe .seg-r4 { fill:var(--seg-r4); } .graphe .seg-autre { fill:var(--seg-autre); }
+  /* Apogée : année choisie (1er toucher), puis liste de ses vins (2e toucher) */
+  .graphe .choisie .cible { fill:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .apogee-choix { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:8px 0 0; padding:8px 10px;
+    border-radius:10px; background:color-mix(in srgb, var(--accent) 7%, var(--surface)); font-size:.9rem; }
+  .apogee-liste { margin:10px 0 0; border-top:1px solid var(--border); padding-top:8px; }
+  .apogee-liste .entete { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 4px; }
+  .apogee-liste h4 { margin:10px 0 4px; font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; }
+  .apogee-liste h4 i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  .ligne-apogee { display:grid; grid-template-columns:1fr auto; gap:2px 10px; width:100%; text-align:left; background:none; border:0;
+    border-bottom:1px solid var(--border); padding:8px 2px; font:inherit; font-size:.9rem; color:var(--text); cursor:pointer; }
+  .ligne-apogee .nom { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ligne-apogee .qte { font-weight:600; font-variant-numeric:tabular-nums; }
+  .ligne-apogee .fin { grid-column:1 / -1; font-size:.78rem; color:var(--muted); }
+  .ligne-apogee .fin.urgent { color:var(--vite); font-weight:600; }
   .note-pastille { display:inline-block; min-width:3.2em; text-align:center; font-weight:700; border-radius:8px; padding:2px 6px;
     background:color-mix(in srgb, var(--accent) 12%, var(--surface)); color:var(--text); margin-right:8px; }
   .note-carte { font-weight:600; color:var(--text); }
@@ -516,7 +530,7 @@
   <div class="carte-conseil">
     <h3 class="titre-bouton">⏳ Bouteilles à leur apogée, année par année
       <button type="button" class="btn-empilement" id="btnEmpilement" hidden></button></h3>
-    <p class="petit" style="margin:0 0 8px">Nombre de bouteilles dont l'apogée tombe chaque année (à défaut, leur fenêtre de dégustation). Touchez une barre pour voir les vins.</p>
+    <p class="petit" style="margin:0 0 8px">Nombre de bouteilles dont l'apogée tombe chaque année (à défaut, leur fenêtre de dégustation). Touchez une barre pour son résumé, une seconde fois pour la liste de ses vins.</p>
     <div id="stApogee"></div>
   </div>
 
@@ -4391,30 +4405,94 @@ function seriesApogee(stock, vue) {
   }
   // Seules les catégories non vides restent (légende et segments)
   const categories = cats.filter(([cls]) => totaux.get(cls)).map(([cls, nom]) => ({ cls, nom }));
-  return { annees, categories, parAn, sansFenetre, passes };
+  return { annees, categories, parAn, sansFenetre, passes, categorie };
 }
 
 function afficherApogee(stock) {
   const an = new Date().getFullYear();
+  if (apogeeChoix.annee != null && (apogeeChoix.annee < an - 1 || apogeeChoix.annee > an + 20)) apogeeChoix = { annee: null, ouvert: false };
   const vue = vueApogee();
   const btn = $('#btnEmpilement');
   btn.hidden = false;
   btn.textContent = vue.emoji;
   btn.title = vue.aide;
   btn.setAttribute('aria-label', vue.aide);
-  const { annees, categories, parAn, sansFenetre, passes } = seriesApogee(stock, vue.cle);
+  const series = seriesApogee(stock, vue.cle);
+  const { annees, categories, parAn, sansFenetre, passes } = series;
   const legende = categories.length ? `<div class="legende">${categories.map((c) => `<span><i style="background:var(--seg-${c.cls})"></i>${esc(c.nom)}</span>`).join('')}</div>` : '';
   $('#stApogee').innerHTML = legende + barresVerticales(annees.map((a) => {
     const x = parAn.get(a);
     const detail = categories.filter((c) => x.parCat.get(c.cls)).map((c) => `${c.nom} ${x.parCat.get(c.cls)}`).join(', ');
     const top = x.vins.sort((p, q) => (valeurUnitaire(q) || 0) - (valeurUnitaire(p) || 0)).slice(0, 4).map((b) => '· ' + nomVin(b)).join('\n');
     return {
-      label: String(a).slice(2), n: x.n, fort: a === an,
+      label: String(a).slice(2), n: x.n, fort: a === an, cle: a, choisie: a === apogeeChoix.annee,
       segments: categories.map((c) => ({ n: x.parCat.get(c.cls) || 0, cls: c.cls })),
       tip: `${a} · ${x.n} bouteille${x.n > 1 ? 's' : ''} à l'apogée${detail ? ' — ' + detail : ''}${top ? '\n' + top + (x.vins.length > 4 ? '\n…' : '') : ''}`,
     };
-  }), { hauteur: 160, pasLabel: 2 }) + `<p class="petit" style="margin:6px 0 0">Cette année (${an}) : <strong>${parAn.get(an).n}</strong> bouteilles à leur apogée.${passes ? ` ⚠️ ${passes} blanc${passes > 1 ? 's' : ''} de 25 ans et plus, probablement passé${passes > 1 ? 's' : ''} : à ouvrir sans attendre.` : ''}${sansFenetre ? ` ${sansFenetre} bouteille${sansFenetre > 1 ? 's' : ''} sans fenêtre connue.` : ''}</p>`;
+  }), { hauteur: 160, pasLabel: 2 }) + `<div id="apogeeDetail"></div><p class="petit" style="margin:6px 0 0">Cette année (${an}) : <strong>${parAn.get(an).n}</strong> bouteilles à leur apogée.${passes ? ` ⚠️ ${passes} blanc${passes > 1 ? 's' : ''} de 25 ans et plus, probablement passé${passes > 1 ? 's' : ''} : à ouvrir sans attendre.` : ''}${sansFenetre ? ` ${sansFenetre} bouteille${sansFenetre > 1 ? 's' : ''} sans fenêtre connue.` : ''}</p>`;
+  afficherDetailApogee(series);
 }
+
+// Toucher une barre, en deux temps : 1) l'année est choisie (info-bulle + rappel « Voir la liste ») ;
+// 2) nouveau toucher sur la même barre, ou sur le bouton : la liste complète de ses vins, rangée selon la vue
+let apogeeChoix = { annee: null, ouvert: false };
+const LIGNES_PAR_GROUPE = 6;
+function afficherDetailApogee(series) {
+  const el = $('#apogeeDetail');
+  if (!el) return;
+  const a = apogeeChoix.annee;
+  const x = a != null ? series.parAn.get(a) : null;
+  if (!x || !x.n) { el.innerHTML = ''; return; }
+  const titre = `<strong>${a}</strong> · ${x.n} bouteille${x.n > 1 ? 's' : ''} à l'apogée`;
+  if (!apogeeChoix.ouvert) {
+    el.innerHTML = `<div class="apogee-choix"><span>${titre}</span><button type="button" class="btn secondary petit-btn" data-apogee="voir">Voir ${x.vins.length > 1 ? `les ${x.vins.length} vins` : 'le vin'}</button></div>`;
+    return;
+  }
+  const groupes = series.categories.map((c) => ({ ...c, vins: x.vins.filter((b) => series.categorie(b) === c.cls) })).filter((g) => g.vins.length);
+  const fin = (b) => (anneesApogee(b) || [0, 9999])[1];
+  el.innerHTML = `<div class="apogee-liste">
+    <div class="entete"><span>${titre}</span><button type="button" class="link" data-apogee="fermer">Fermer</button></div>
+    ${groupes.map((g) => {
+      const tries = g.vins.slice().sort((p, q) => fin(p) - fin(q) || (valeurUnitaire(q) || 0) - (valeurUnitaire(p) || 0));
+      const nb = g.vins.reduce((t, b) => t + b.quantite, 0);
+      const tout = apogeeChoix.groupesOuverts?.has(g.cls);
+      const visibles = tout ? tries : tries.slice(0, LIGNES_PAR_GROUPE);
+      return `<h4><i style="background:var(--seg-${g.cls})"></i>${esc(g.nom)} · ${nb} bout.</h4>`
+        + visibles.map((b) => {
+          const f = fin(b);
+          return `<button type="button" class="ligne-apogee" data-vin-apogee="${esc(b.id)}">
+            <span class="nom">${esc(nomVin(b))}</span><span class="qte">× ${b.quantite}</span>
+            <span class="fin${f <= a ? ' urgent' : ''}">${f <= a ? `Dernière année d'apogée` : `Apogée jusqu'en ${f}`}${b.emplacement ? ` · ${esc(b.emplacement)}` : ''}</span></button>`;
+        }).join('')
+        + (tries.length > visibles.length ? `<button type="button" class="link" data-apogee="plus" data-groupe="${esc(g.cls)}">＋ ${tries.length - visibles.length} autre${tries.length - visibles.length > 1 ? 's' : ''}</button>` : '');
+    }).join('')}
+  </div>`;
+}
+function choisirAnneeApogee(annee) {
+  // 2e toucher sur la même année : la liste ; sinon on choisit l'année (sans ouvrir la liste)
+  apogeeChoix = apogeeChoix.annee === annee ? { ...apogeeChoix, ouvert: true } : { annee, ouvert: false, groupesOuverts: new Set() };
+  if (apogeeChoix.ouvert) $('#tipStats').hidden = true;
+  afficherApogee(bottles.filter((b) => b.quantite > 0));
+}
+$('#stApogee').addEventListener('click', (e) => {
+  const vin = e.target.closest('[data-vin-apogee]');
+  if (vin) { const b = bottles.find((x) => x.id === vin.dataset.vinApogee); if (b) { $('#tipStats').hidden = true; ouvrirVue(b); } return; }
+  const act = e.target.closest('[data-apogee]')?.dataset.apogee;
+  if (act === 'voir') { apogeeChoix.ouvert = true; $('#tipStats').hidden = true; return afficherApogee(bottles.filter((b) => b.quantite > 0)); }
+  if (act === 'fermer') { apogeeChoix = { annee: null, ouvert: false }; return afficherApogee(bottles.filter((b) => b.quantite > 0)); }
+  if (act === 'plus') { apogeeChoix.groupesOuverts = new Set([...(apogeeChoix.groupesOuverts || []), e.target.closest('[data-groupe]').dataset.groupe]); return afficherApogee(bottles.filter((b) => b.quantite > 0)); }
+  const barre = e.target.closest('[data-cle]');
+  if (barre) choisirAnneeApogee(Number(barre.dataset.cle));
+});
+$('#stApogee').addEventListener('keydown', (e) => {
+  const barre = e.target.closest?.('[data-cle]');
+  if (barre && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    const annee = barre.dataset.cle;
+    choisirAnneeApogee(Number(annee));
+    $(`#stApogee g[data-cle="${annee}"]`)?.focus(); // le graphique est redessiné : le focus revient sur la même barre
+  }
+});
 
 // Le bouton fait tourner la vue (🍷 → 🌈 → 🌍 → 🍷), la garde sur l'appareil et ne redessine que ce graphique
 $('#btnEmpilement').addEventListener('click', () => {
@@ -4498,7 +4576,7 @@ function barresVerticales(donnees, { hauteur = 150, pasLabel = 1 } = {}) {
         return seg;
       }).join('');
     } else if (chemin) dessin = `<path class="barre${iFort < 0 || d.fort ? '' : ' douce'}" d="${chemin}"/>`;
-    return `<g data-tip="${esc(d.tip)}" tabindex="0" role="img" aria-label="${esc(d.tip)}">
+    return `<g data-tip="${esc(d.tip)}"${d.cle != null ? ` data-cle="${esc(d.cle)}"` : ''}${d.choisie ? ' class="choisie"' : ''} tabindex="0" role="img" aria-label="${esc(d.tip)}">
       <rect class="cible" x="${i * pas}" y="${haut}" width="${pas}" height="${bas - haut + 18}"/>
       ${dessin}
       ${d.fort || (i % pasLabel === 0 && (iFort < 0 || Math.abs(i - iFort) >= pasLabel)) ? `<text x="${x + larg / 2}" y="${h - 4}" text-anchor="middle"${d.fort ? ' class="fort"' : ''}>${esc(d.label)}</text>` : ''}
