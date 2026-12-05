@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7b1e3a">
-<meta name="app-version" content="2026-12-02.1">
+<meta name="app-version" content="2026-12-05.1">
 <title>Ma Cave</title>
 <style>
   /* ---------- Couleurs (clair / sombre) ---------- */
@@ -15,6 +15,10 @@
     --shadow:0 1px 3px rgba(43,29,32,.08), 0 4px 14px rgba(43,29,32,.06);
     --c-rouge:#7b1e3a; --c-blanc:#d9c47c; --c-rose:#e99aa6; --c-effervescent:#c9bb72; --c-liquoreux:#cf8b2c;
     --or:#8a6a12; --or-fond:#d4a72c;  /* pastille Grand Cru / 1er Cru */
+    /* Segments du graphique d'apogée (classement : mêmes teintes que le bloc des crus ; couleurs du vin ; 4 régions + autre) */
+    --seg-gc:var(--accent); --seg-pc:color-mix(in srgb, var(--accent) 55%, var(--surface)); --seg-normal:color-mix(in srgb, var(--accent) 22%, var(--surface));
+    --seg-rouge:#8c2240; --seg-blanc:#d6b94f; --seg-rose:#eb94a3; --seg-autre:#b3a9a7;
+    --seg-r1:#3b6ea8; --seg-r2:#c4762a; --seg-r3:#4f8a5b; --seg-r4:#8a5aa8;
     --ombre-bouton:0 1px 4px rgba(0,0,0,.18);
     color-scheme:light;
   }
@@ -24,11 +28,17 @@
     :root:not([data-theme="light"]) {
       --bg:#17110f; --surface:#221a19; --text:#f3ebe8; --muted:#a8999a; --border:#3a2e2d;
       --accent:#c4466b; --shadow:none; --or:#e2c15a; color-scheme:dark;
+      --seg-pc:color-mix(in srgb, var(--accent) 55%, var(--surface)); --seg-normal:color-mix(in srgb, var(--accent) 28%, var(--surface));
+      --seg-rouge:#c4466b; --seg-blanc:#e3cd78; --seg-rose:#f2a9b6; --seg-autre:#6f6563;
+      --seg-r1:#6f9fd8; --seg-r2:#e29a52; --seg-r3:#78b586; --seg-r4:#b58cd2;
     }
   }
   :root[data-theme="dark"] {
     --bg:#17110f; --surface:#221a19; --text:#f3ebe8; --muted:#a8999a; --border:#3a2e2d;
     --accent:#c4466b; --shadow:none; --or:#e2c15a; color-scheme:dark;
+    --seg-pc:color-mix(in srgb, var(--accent) 55%, var(--surface)); --seg-normal:color-mix(in srgb, var(--accent) 28%, var(--surface));
+    --seg-rouge:#c4466b; --seg-blanc:#e3cd78; --seg-rose:#f2a9b6; --seg-autre:#6f6563;
+    --seg-r1:#6f9fd8; --seg-r2:#e29a52; --seg-r3:#78b586; --seg-r4:#b58cd2;
   }
 
   * { box-sizing:border-box; }
@@ -189,6 +199,16 @@
   .niv-autre { background:color-mix(in srgb, var(--accent) 18%, var(--surface)); }
   .legende { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:.85rem; margin:0 0 6px; }
   .legende i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  /* Graphique d'apogée empilé : classement, couleur ou région (segments --seg-*, définis dans « Couleurs ») */
+  .titre-bouton { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .btn-empilement { flex:none; width:44px; height:44px; margin:-8px -6px -8px 0; border-radius:50%; border:1px solid var(--border);
+    background:var(--surface); color:var(--text); font-size:1.25rem; line-height:1; cursor:pointer; padding:0; }
+  .btn-empilement:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .graphe .barre.seg { stroke:var(--surface); stroke-width:.6; }
+  .graphe .seg-gc { fill:var(--seg-gc); } .graphe .seg-pc { fill:var(--seg-pc); } .graphe .seg-normal { fill:var(--seg-normal); }
+  .graphe .seg-rouge { fill:var(--seg-rouge); } .graphe .seg-blanc { fill:var(--seg-blanc); } .graphe .seg-rose { fill:var(--seg-rose); }
+  .graphe .seg-r1 { fill:var(--seg-r1); } .graphe .seg-r2 { fill:var(--seg-r2); } .graphe .seg-r3 { fill:var(--seg-r3); }
+  .graphe .seg-r4 { fill:var(--seg-r4); } .graphe .seg-autre { fill:var(--seg-autre); }
   .note-pastille { display:inline-block; min-width:3.2em; text-align:center; font-weight:700; border-radius:8px; padding:2px 6px;
     background:color-mix(in srgb, var(--accent) 12%, var(--surface)); color:var(--text); margin-right:8px; }
   .note-carte { font-weight:600; color:var(--text); }
@@ -494,7 +514,8 @@
   </div>
 
   <div class="carte-conseil">
-    <h3>⏳ Bouteilles à leur apogée, année par année</h3>
+    <h3 class="titre-bouton">⏳ Bouteilles à leur apogée, année par année
+      <button type="button" class="btn-empilement" id="btnEmpilement" hidden></button></h3>
     <p class="petit" style="margin:0 0 8px">Nombre de bouteilles dont l'apogée tombe chaque année (à défaut, leur fenêtre de dégustation). Touchez une barre pour voir les vins.</p>
     <div id="stApogee"></div>
   </div>
@@ -4300,7 +4321,8 @@ $('#listeBues').addEventListener('click', async (e) => {
 $('#btnAilleurs').onclick = () => ouvrirFormulaire(null, { ailleurs: true });
 
 /* ---------- Stats de la cave ---------- */
-// Tout est calculé sur l'appareil à partir de bottles ; graphiques en SVG simple, une seule teinte (l'accent)
+// Tout est calculé sur l'appareil à partir de bottles ; graphiques en SVG simple, d'une seule teinte (l'accent),
+// sauf l'apogée, empilée par catégorie (variables --seg-*)
 const niveauStat = (b) => { const n = niveauCru(b); return n === 'pc' ? 'pc' : (n === 'gc' || grandCruParAppellation(b)) ? 'gc' : 'autre'; };
 
 // Années d'apogée : garde affinée, sinon « apogée vers 2030-2037 » de la fiche, sinon la fenêtre de dégustation
@@ -4313,6 +4335,94 @@ function anneesApogee(b) {
   const de = Number(b.boireDe) || 0, a = Number(b.boireA) || 0;
   return de && a ? [de, a] : null;
 }
+
+// Empilement du graphique d'apogée : 🍷 classement (niveauStat, comme le bloc des crus), 🌈 couleur, 🌍 région.
+// Chaque bouteille tombe dans une seule catégorie : le total d'une barre est le même dans les trois vues.
+const VUES_APOGEE = [
+  { cle: 'classement', emoji: '🍷', aide: 'Répartition par classement — toucher pour passer à la couleur' },
+  { cle: 'couleur', emoji: '🌈', aide: 'Répartition par couleur — toucher pour passer à la région' },
+  { cle: 'region', emoji: '🌍', aide: 'Répartition par région — toucher pour passer au classement' },
+];
+const CLE_EMPILEMENT = 'ma-cave-apogee-empilement';
+function vueApogee() {
+  let v = null;
+  try { v = localStorage.getItem(CLE_EMPILEMENT); } catch {}
+  return VUES_APOGEE.find((x) => x.cle === v) || VUES_APOGEE[0];
+}
+
+// Séries du graphique : années (de l'an dernier à 20 ans), catégories de bas en haut, puis par année le total,
+// le compte par catégorie et les vins (pour l'info-bulle)
+function seriesApogee(stock, vue) {
+  const an = new Date().getFullYear();
+  const annees = Array.from({ length: 22 }, (_, i) => an - 1 + i);
+  const visibles = []; // [bouteille, fenêtre] des vins qui ont au moins une année sur le graphique
+  let sansFenetre = 0, passes = 0;
+  for (const b of stock) {
+    if (declinProbable(b)) { passes += b.quantite; continue; }
+    const f = anneesApogee(b);
+    if (!f) { sansFenetre += b.quantite; continue; }
+    if (f[1] >= annees[0] && f[0] <= annees[annees.length - 1]) visibles.push([b, f]);
+  }
+  let cats, categorie;
+  if (vue === 'couleur') {
+    cats = [['rouge', 'Rouge'], ['blanc', 'Blanc'], ['rose', 'Rosé'], ['autre', 'Autre']];
+    categorie = (b) => { const c = slug(b.couleur || '').trim(); return ['rouge', 'blanc', 'rose'].includes(c) ? c : 'autre'; };
+  } else if (vue === 'region') {
+    // Les 4 régions les plus représentées parmi les bouteilles du graphique (chacune comptée une fois), égalité → ordre alphabétique
+    const parRegion = new Map();
+    for (const [b] of visibles) { const r = regionVin(b).region; parRegion.set(r, (parRegion.get(r) || 0) + b.quantite); }
+    const top = [...parRegion].filter(([r]) => r !== 'Région inconnue')
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr')).slice(0, 4).map(([r]) => r);
+    cats = [...top.map((r, i) => ['r' + (i + 1), r]), ['autre', 'Autre']];
+    categorie = (b) => { const i = top.indexOf(regionVin(b).region); return i < 0 ? 'autre' : 'r' + (i + 1); };
+  } else {
+    cats = [['gc', 'Grands crus'], ['pc', 'Premiers crus'], ['normal', 'Villages et autres']];
+    categorie = (b) => { const n = niveauStat(b); return n === 'autre' ? 'normal' : n; };
+  }
+  const parAn = new Map(annees.map((a) => [a, { n: 0, vins: [], parCat: new Map() }]));
+  const totaux = new Map();
+  for (const [b, f] of visibles) {
+    const c = categorie(b);
+    totaux.set(c, (totaux.get(c) || 0) + b.quantite);
+    for (const a of annees) if (a >= f[0] && a <= f[1]) {
+      const x = parAn.get(a);
+      x.n += b.quantite; x.vins.push(b); x.parCat.set(c, (x.parCat.get(c) || 0) + b.quantite);
+    }
+  }
+  // Seules les catégories non vides restent (légende et segments)
+  const categories = cats.filter(([cls]) => totaux.get(cls)).map(([cls, nom]) => ({ cls, nom }));
+  return { annees, categories, parAn, sansFenetre, passes };
+}
+
+function afficherApogee(stock) {
+  const an = new Date().getFullYear();
+  const vue = vueApogee();
+  const btn = $('#btnEmpilement');
+  btn.hidden = false;
+  btn.textContent = vue.emoji;
+  btn.title = vue.aide;
+  btn.setAttribute('aria-label', vue.aide);
+  const { annees, categories, parAn, sansFenetre, passes } = seriesApogee(stock, vue.cle);
+  const legende = categories.length ? `<div class="legende">${categories.map((c) => `<span><i style="background:var(--seg-${c.cls})"></i>${esc(c.nom)}</span>`).join('')}</div>` : '';
+  $('#stApogee').innerHTML = legende + barresVerticales(annees.map((a) => {
+    const x = parAn.get(a);
+    const detail = categories.filter((c) => x.parCat.get(c.cls)).map((c) => `${c.nom} ${x.parCat.get(c.cls)}`).join(', ');
+    const top = x.vins.sort((p, q) => (valeurUnitaire(q) || 0) - (valeurUnitaire(p) || 0)).slice(0, 4).map((b) => '· ' + nomVin(b)).join('\n');
+    return {
+      label: String(a).slice(2), n: x.n, fort: a === an,
+      segments: categories.map((c) => ({ n: x.parCat.get(c.cls) || 0, cls: c.cls })),
+      tip: `${a} · ${x.n} bouteille${x.n > 1 ? 's' : ''} à l'apogée${detail ? ' — ' + detail : ''}${top ? '\n' + top + (x.vins.length > 4 ? '\n…' : '') : ''}`,
+    };
+  }), { hauteur: 160, pasLabel: 2 }) + `<p class="petit" style="margin:6px 0 0">Cette année (${an}) : <strong>${parAn.get(an).n}</strong> bouteilles à leur apogée.${passes ? ` ⚠️ ${passes} blanc${passes > 1 ? 's' : ''} de 25 ans et plus, probablement passé${passes > 1 ? 's' : ''} : à ouvrir sans attendre.` : ''}${sansFenetre ? ` ${sansFenetre} bouteille${sansFenetre > 1 ? 's' : ''} sans fenêtre connue.` : ''}</p>`;
+}
+
+// Le bouton fait tourner la vue (🍷 → 🌈 → 🌍 → 🍷), la garde sur l'appareil et ne redessine que ce graphique
+$('#btnEmpilement').addEventListener('click', () => {
+  const i = VUES_APOGEE.indexOf(vueApogee());
+  try { localStorage.setItem(CLE_EMPILEMENT, VUES_APOGEE[(i + 1) % VUES_APOGEE.length].cle); } catch {}
+  $('#tipStats').hidden = true;
+  afficherApogee(bottles.filter((b) => b.quantite > 0));
+});
 
 function pepitesHTML(stock) {
   const notes = stock.filter((b) => noteVin(b) != null);
@@ -4359,7 +4469,8 @@ function pepitesHTML(stock) {
 
 const messageNoterCave = () => `Dans Ma Cave, note les vins de ma cave qui n'ont pas encore de note (note_sur_20 absente dans ma_cave) : pour chacun, une note sur 20 et un verdict franc d'une phrase, d'après la réputation du domaine et du climat, les critiques publiées sur ce millésime (cherche sur le web) et le rapport qualité-prix : au prix payé s'il est connu (prix_paye_eur dans ma_cave ; commence alors le verdict par « payé X € pour un prix de marché de Y € »), sinon au prix du marché. Enregistre par lots avec enregistrer_avis. Laisse sans note ce sur quoi tu ne trouves rien de solide. Ensuite, dis-moi mes pépites, mes valeurs sûres et mes moins bonnes affaires.`;
 
-// Diagramme en barres verticales ; donnees = [{label, n, tip, fort}] ; chaque barre porte une info-bulle
+// Diagramme en barres verticales ; donnees = [{label, n, tip, fort, segments?}] ; chaque barre porte une info-bulle.
+// segments = [{n, cls}] de bas en haut : barre empilée, chaque segment coloré par sa classe (.seg-…)
 function barresVerticales(donnees, { hauteur = 150, pasLabel = 1 } = {}) {
   if (!donnees.length) return '';
   const max = Math.max(1, ...donnees.map((d) => d.n));
@@ -4371,12 +4482,25 @@ function barresVerticales(donnees, { hauteur = 150, pasLabel = 1 } = {}) {
   const grille = [0.5, 1].map((f) => `<line class="grille" x1="0" x2="${l}" y1="${y(max * f)}" y2="${y(max * f)}"/><text x="${l}" y="${y(max * f) - 3}" text-anchor="end">${Math.round(max * f)}</text>`).join('');
   const barres = donnees.map((d, i) => {
     const x = i * pas + (pas - larg) / 2, yy = y(d.n), hb = Math.max(0, bas - yy);
-    // Bout arrondi en haut, pied droit sur la ligne de base
-    const r = Math.min(4, larg / 2, hb);
-    const chemin = hb ? `M${x},${bas} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + larg - r} Q${x + larg},${yy} ${x + larg},${yy + r} V${bas} Z` : '';
+    // Bout arrondi en haut, pied droit sur la ligne de base ; dans une barre empilée, seul le segment du haut est arrondi
+    const arrondi = (y0, y1) => { const r = Math.min(4, larg / 2, y0 - y1); return `M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + larg - r} Q${x + larg},${y1} ${x + larg},${y1 + r} V${y0} Z`; };
+    const chemin = hb ? arrondi(bas, yy) : '';
+    let dessin = '';
+    if (chemin && d.segments) {
+      // Barre empilée : toutes les années pleines (la couleur porte la catégorie), l'année en cours garde son étiquette en gras
+      const pleins = d.segments.filter((s) => s.n > 0);
+      let y0 = bas;
+      dessin = pleins.map((s, k) => {
+        const y1 = k === pleins.length - 1 ? yy : y0 - (bas - haut) * s.n / max;
+        const seg = k === pleins.length - 1 ? `<path class="barre seg seg-${s.cls}" d="${arrondi(y0, y1)}"/>`
+          : `<rect class="barre seg seg-${s.cls}" x="${x}" y="${y1}" width="${larg}" height="${Math.max(0, y0 - y1)}"/>`;
+        y0 = y1;
+        return seg;
+      }).join('');
+    } else if (chemin) dessin = `<path class="barre${iFort < 0 || d.fort ? '' : ' douce'}" d="${chemin}"/>`;
     return `<g data-tip="${esc(d.tip)}" tabindex="0" role="img" aria-label="${esc(d.tip)}">
       <rect class="cible" x="${i * pas}" y="${haut}" width="${pas}" height="${bas - haut + 18}"/>
-      ${chemin ? `<path class="barre${iFort < 0 || d.fort ? '' : ' douce'}" d="${chemin}"/>` : ''}
+      ${dessin}
       ${d.fort || (i % pasLabel === 0 && (iFort < 0 || Math.abs(i - iFort) >= pasLabel)) ? `<text x="${x + larg / 2}" y="${h - 4}" text-anchor="middle"${d.fort ? ' class="fort"' : ''}>${esc(d.label)}</text>` : ''}
     </g>`;
   }).join('');
@@ -4403,7 +4527,7 @@ function afficherStats() {
     tuile(new Set(stock.map((b) => cleDomaine(b.domaine || ''))).size, 'domaines'),
     tuile(millesimes.length ? Math.min(...millesimes) : '—', 'plus vieux millésime'),
   ].join('');
-  if (!total) { for (const id of ['stCrus', 'stApogee', 'stPepites', 'stNotes', 'stTop', 'stRepartitions', 'stMillesimes', 'stBu']) $('#' + id).innerHTML = ''; return; }
+  if (!total) { $('#btnEmpilement').hidden = true; for (const id of ['stCrus', 'stApogee', 'stPepites', 'stNotes', 'stTop', 'stRepartitions', 'stMillesimes', 'stBu']) $('#' + id).innerHTML = ''; return; }
 
   // Grands crus / premiers crus
   const niv = { gc: { n: 0, v: 0, vins: [] }, pc: { n: 0, v: 0, vins: [] }, autre: { n: 0, v: 0, vins: [] } };
@@ -4416,21 +4540,8 @@ function afficherStats() {
       <span class="val">${niv[k].n} bout. · ${Math.round(100 * niv[k].n / total)} % · ${fmtEuro(niv[k].v)}</span></div>`).join('')}
     ${niv.gc.vins.length ? `<p class="petit" style="margin:8px 0 0">👑 ${niv.gc.vins.sort((a, b) => (valeurUnitaire(b) || 0) - (valeurUnitaire(a) || 0)).slice(0, 6).map((b) => esc(`${b.appellation || ''} ${b.millesime || ''} (${b.domaine || ''})`.trim())).join(' · ')}${niv.gc.vins.length > 6 ? ' …' : ''}</p>` : ''}`;
 
-  // Apogée par an : de l'an dernier à 20 ans
-  const annees = Array.from({ length: 22 }, (_, i) => an - 1 + i);
-  const parAn = new Map(annees.map((a) => [a, { n: 0, vins: [] }]));
-  let sansFenetre = 0, passes = 0;
-  for (const b of stock) {
-    if (declinProbable(b)) { passes += b.quantite; continue; }
-    const f = anneesApogee(b);
-    if (!f) { sansFenetre += b.quantite; continue; }
-    for (const a of annees) if (a >= f[0] && a <= f[1]) { const x = parAn.get(a); x.n += b.quantite; x.vins.push(b); }
-  }
-  $('#stApogee').innerHTML = barresVerticales(annees.map((a) => {
-    const x = parAn.get(a);
-    const top = x.vins.sort((p, q) => (valeurUnitaire(q) || 0) - (valeurUnitaire(p) || 0)).slice(0, 4).map((b) => '· ' + nomVin(b)).join('\n');
-    return { label: String(a).slice(2), n: x.n, fort: a === an, tip: `${a} : ${x.n} bouteille${x.n > 1 ? 's' : ''} à l'apogée${top ? '\n' + top + (x.vins.length > 4 ? '\n…' : '') : ''}` };
-  }), { hauteur: 160, pasLabel: 2 }) + `<p class="petit" style="margin:6px 0 0">Cette année (${an}) : <strong>${parAn.get(an).n}</strong> bouteilles à leur apogée.${passes ? ` ⚠️ ${passes} blanc${passes > 1 ? 's' : ''} de 25 ans et plus, probablement passé${passes > 1 ? 's' : ''} : à ouvrir sans attendre.` : ''}${sansFenetre ? ` ${sansFenetre} bouteille${sansFenetre > 1 ? 's' : ''} sans fenêtre connue.` : ''}</p>`;
+  // Apogée par an, empilé selon la vue choisie (classement, couleur ou région)
+  afficherApogee(stock);
 
   // Pépites, valeurs sûres, moins bonnes affaires (notes de Claude) et achats (prix payé contre prix du marché)
   $('#stPepites').innerHTML = pepitesHTML(stock);
