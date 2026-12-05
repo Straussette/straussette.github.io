@@ -12,7 +12,7 @@
 // À déployer sans vérification du JWT (verify_jwt = false) : Claude n'envoie pas de jeton Supabase.
 
 const NOM = "ma-cave";
-const VERSION = "1.8.1";
+const VERSION = "1.8.2";
 const VERSIONS_PROTOCOLE = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const CONSIGNES = `Tu es le sommelier personnel de l'utilisateur et tu as accès à sa cave « Ma Cave » (https://macave.pstrauss.org). Tu parles en français et tu tutoies, sauf s'il écrit dans une autre langue.
@@ -770,13 +770,63 @@ async function ecrireSommelier(uid: string, champs: Vin) {
   });
 }
 
-// Grande région d'après le champ « région » (souvent détaillé : « Bourgogne (Côte de Beaune) ») ;
-// la sous-région entre parenthèses ou après un tiret
-function regionsDe(b: Vin) {
-  const brut = String(b.region || "").trim();
-  const region = brut.split(/\s*[(–—,]\s*|\s+-\s+/)[0].trim() || "Région inconnue";
-  const detail = brut.slice(region.length).replace(/^[\s(–—,-]+|[)\s]+$/g, "").split(/\s*[,(/]\s*/)[0];
-  return { region, sous: detail };
+// Grande région et sous-région d'un vin : copie de regionVin() et de ses tables dans index.html
+// (mêmes regroupements que l'onglet « 📊 Stats » et le tri intelligent)
+const REGIONS_APPELLATION: [string, RegExp][] = [
+  ["Bordeaux", /\b(bordeaux|medoc|pauillac|margaux|saint julien|st julien|saint estephe|listrac|moulis|pessac|graves|sauternes|barsac|pomerol|saint emilion|st emilion|fronsac|entre deux mers|cotes de bourg|blaye|castillon)\b/],
+  ["Bourgogne", /\b(bourgogne|coteaux bourguignons)\b/],
+  ["Champagne", /\b(champagne)\b/],
+  ["Alsace", /\b(alsace)\b/],
+  ["Rhône", /\b(hermitage|cote rotie|condrieu|cornas|saint joseph|chateauneuf|gigondas|vacqueyras|cotes du rhone|tavel|lirac|rasteau|cairanne)\b/],
+  ["Loire", /\b(sancerre|pouilly fume|vouvray|chinon|bourgueil|saumur|muscadet|savennieres|anjou|montlouis|menetou)\b/],
+  ["Jura", /\b(jura|arbois|chateau chalon|etoile)\b/],
+  ["Languedoc", /\b(languedoc|pic saint loup|faugeres|minervois|corbieres|saint chinian|terrasses du larzac)\b/],
+  ["Provence", /\b(provence|bandol|cassis|palette)\b/],
+];
+const VILLAGES_BOURGOGNE: [string, RegExp][] = [
+  ["Côte de Nuits", /\b(gevrey|chambertin|vosne|romanee|nuits saint georges|nuits st georges|chambolle|musigny|morey|clos de (la )?roche|clos de tart|clos saint denis|bonnes mares|vougeot|echezeaux|marsannay|fixin|brochon|cote de nuits)\b/],
+  ["Côte de Beaune", /\b(beaune|pommard|volnay|meursault|puligny|chassagne|montrachet|savigny|aloxe|corton|charlemagne|saint aubin|st aubin|santenay|monthelie|auxey|pernand|chorey|saint romain|ladoix|maranges|blagny|cote de beaune)\b/],
+  ["Côte Chalonnaise", /\b(mercurey|givry|rully|montagny|bouzeron|cote chalonnaise)\b/],
+  ["Mâconnais", /\b(pouilly fuisse|pouilly loche|pouilly vinzelles|macon|saint veran|vire clesse)\b/],
+  ["Chablis", /\b(chablis)\b/],
+  ["Hautes-Côtes", /\b(hautes cotes)\b/],
+  ["Beaujolais", /\b(beaujolais|morgon|fleurie|moulin a vent|brouilly|julienas|chenas|chiroubles|regnie|saint amour)\b/],
+];
+const PAYS_REGIONS: [string, RegExp][] = [
+  ["Italie", /\b(italie|piemont|toscane|latium|venetie|sicile|campanie|frioul|ombrie|marches|abruzzes|pouilles|sardaigne|lombardie|trentin|alto adige|barolo|barbaresco|chianti|montalcino)\b/],
+  ["Espagne", /\b(espagne|rioja|ribera|priorat|galice|jerez|navarre|catalogne|toro|rias baixas)\b/],
+  ["Portugal", /\b(portugal|douro|porto|dao|alentejo|madere|vinho verde)\b/],
+  ["Allemagne", /\b(allemagne|moselle allemande|mosel|rheingau|pfalz|nahe|rheinhessen)\b/],
+  ["États-Unis", /\b(etats unis|usa|californie|california|napa|sonoma|oregon|washington)\b/],
+];
+
+function regionVin(b: Vin): { region: string; sous: string } {
+  const brut = (b.region || "").trim();
+  const n = norm(brut + " " + (b.appellation || ""));
+  // Grande région : le début du champ, avant parenthèse, tiret ou virgule
+  let region = brut.split(/\s*[(–—,]\s*|\s+-\s+/)[0].trim();
+  if (!region) region = (REGIONS_APPELLATION.find(([, re]) => re.test(norm(b.appellation || ""))) || [""])[0];
+  let sous = "";
+  const detail = brut.slice(region.length).replace(/^[\s(–—,-]+|[)\s]+$/g, "");
+  // Rhône Nord / Rhône Sud, Loire…, Bordeaux rive gauche
+  const m = /^(rhone|vallee du rhone)\s+(nord|sud|septentrional|meridional)/i.exec(sansAccent(region));
+  if (m) { region = "Rhône"; sous = /nord|sept/i.test(m[2]) ? "Rhône Nord" : "Rhône Sud"; }
+  if (!sous && /^(cotes? du rhone|vallee du rhone|rhone)\b/.test(norm(region))) region = "Rhône";
+  const nr = norm(region);
+  if (!region || nr === "bourgogne" || /^bourgogne/.test(nr)) {
+    const v = VILLAGES_BOURGOGNE.find(([, re]) => re.test(n));
+    if (v) {
+      region = v[0] === "Beaujolais" && !/bourgogne/.test(nr) ? "Beaujolais" : "Bourgogne";
+      if (region === "Bourgogne") sous = v[0];
+    }
+  }
+  // Une région française ne part jamais à l'étranger (« Corse (Porto-Vecchio) » n'est pas le Portugal)
+  const francaise = /^(bourgogne|bordeaux|rhone|loire|alsace|champagne|jura|savoie|provence|corse|languedoc|roussillon|sud ouest|beaujolais)\b/.test(norm(region));
+  const pays = !francaise && PAYS_REGIONS.find(([, re]) => re.test(norm(brut)));
+  if (pays && norm(region) !== norm(pays[0])) { sous = region; region = pays[0]; }
+  if (!sous && detail && region !== "Bourgogne") sous = detail.split(/\s*[,(/]\s*/)[0];
+  if (/^bordeaux$/i.test(region)) sous = /gauche|medoc|graves|pauillac|margaux|julien|estephe|pessac|sauternes/i.test(sansAccent(n)) ? "Rive gauche" : /droite|libourn|pomerol|emilion|fronsac/i.test(sansAccent(n)) ? "Rive droite" : sous;
+  return { region: region || "Région inconnue", sous: sous ? sous.charAt(0).toUpperCase() + sous.slice(1) : "" };
 }
 
 // Répartition de la cave en stock, par nombre de bouteilles et par valeur
@@ -797,8 +847,8 @@ function repartition(cave: Vin[]) {
   const prix = stock.map((b) => valeurUnitaire(b)).filter((v) => v > 0).sort((a, b) => a - b);
   return {
     bouteilles: total,
-    par_region: grouper((b) => regionsDe(b).region),
-    par_sous_region: grouper((b) => [regionsDe(b).region, regionsDe(b).sous].filter(Boolean).join(" › ")),
+    par_region: grouper((b) => regionVin(b).region),
+    par_sous_region: grouper((b) => { const r = regionVin(b); return [r.region, r.sous].filter(Boolean).join(" › "); }),
     par_appellation: grouper((b) => String(b.appellation || "").replace(/\s+(premier cru|1er cru|grand cru)\b.*$/i, "").trim(), 60),
     par_couleur: grouper((b) => b.couleur || ""),
     par_statut: grouper((b) => statut(b).split(" (")[0]),
