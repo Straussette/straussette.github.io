@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7b1e3a">
-<meta name="app-version" content="2026-12-05.2">
+<meta name="app-version" content="2026-12-05.3">
 <title>Ma Cave</title>
 <style>
   /* ---------- Couleurs (clair / sombre) ---------- */
@@ -415,7 +415,6 @@
   .encart-claude .fermer-encart { position:absolute; top:6px; right:8px; background:none; border:0; font-size:1.1rem;
     color:var(--muted); cursor:pointer; padding:4px 8px; }
   .lien-claude { width:100%; font-family:ui-monospace, Menlo, monospace; font-size:.78rem; }
-  .exemples-claude { margin:0; padding-left:20px; font-size:.88rem; color:var(--muted); display:grid; gap:4px; }
 </style>
 </head>
 <body>
@@ -5745,7 +5744,7 @@ function propaleHTML(c) {
   const choisis = propale.vins.filter((v) => v.coche);
   return `
     ${propale.remarques ? `<p class="petit">ℹ️ ${esc(propale.remarques)}</p>` : ''}
-    <ul class="lot-list" id="propaleListe">
+    <ul class="lot-list">
       ${propale.vins.map((v, i) => `
         <li class="lot-item ${v.coche ? '' : 'off'}" data-pi="${i}" style="grid-template-columns:auto 1fr">
           <div class="lot-side"><input type="checkbox" data-pk="coche" ${v.coche ? 'checked' : ''} aria-label="Garder ce vin"></div>

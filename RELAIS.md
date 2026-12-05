@@ -13,7 +13,7 @@ Ce fichier sert à passer le travail d'une conversation à une autre, et d'une p
 ## 1. État au 28 novembre 2026
 
 - **App** : https://macave.pstrauss.org (GitHub Pages, branche `main`). Un seul fichier `index.html` (~6 000 lignes, HTML + CSS + JS sans dépendance). Version visible dans `<meta name="app-version">`.
-- **Connecteur Claude** (`supabase/functions/ma-cave-mcp`) : version 1.8.1, déployé en version 14 dans Supabase (à revérifier avec `get_edge_function`). Trois comptes l'utilisaient fin novembre.
+- **Connecteur Claude** (`supabase/functions/ma-cave-mcp`) : version 1.8.2, déployée le 5 décembre 2026 en version 15 dans Supabase par un relais qui importe le fichier du commit `dfc84f1` (PR #18 ; à revérifier avec `get_edge_function`). Pour revenir à la 1.8.1 : redéployer le relais avec le commit `5c99388`. Trois comptes l'utilisaient fin novembre.
 - **Fonction payante** (`supabase/functions/chercher-vin`) : appelle l'API Claude. Coupée depuis le 29 novembre 2026 : plafond à 0 $ pour tous les membres sauf Paul (rouvrable compte par compte dans l'écran d'administration). Tout passe par le Claude de chacun (gratuit pour l'app). Si `recherches` reste vide pendant un mois, on supprime la fonction, son secret `ANTHROPIC_API_KEY` et le code payant d'`index.html`.
 - **Base** : Supabase, projet `axioguzxjiowpyvqmobo` (le schéma, les règles RLS et les RPC ne sont pas dans le dépôt, voir `CLAUDE.md`).
 - **Comptes** : une dizaine. Trois caves sont vraiment remplies (Paul, Romain, delmas). L'administrateur est Paul (table `admins`). Les « membres » (table `membres`) écrivent dans le catalogue partagé, et ont droit à la recherche payante seulement si leur plafond n'est pas à 0 $ (tous à 0 sauf Paul depuis le 29 novembre).
@@ -58,7 +58,7 @@ Romain n'a pas besoin de Supabase pour modifier l'app (`index.html`). Les change
    - `esc()` sur tout ce qui entre dans le HTML ;
    - code rangé dans les sections `/* ---------- … ---------- */`.
 6. **Mettre à jour `CLAUDE.md`** à chaque fonctionnalité (et ce fichier si l'état des lieux change).
-7. **Fonctions copiées** : les fonctions de normalisation et `statut()` / `declinProbable()` existent dans `index.html` ET dans le connecteur. Toute modification de l'une se reporte dans l'autre.
+7. **Fonctions copiées** : les fonctions de normalisation, `statut()` / `declinProbable()` et `regionVin()` existent dans `index.html` ET dans le connecteur. Toute modification de l'une se reporte dans l'autre : `tests/verifier.sh` le vérifie.
 
 ---
 
@@ -77,14 +77,13 @@ Romain n'a pas besoin de Supabase pour modifier l'app (`index.html`). Les change
 
 ## 5. Tester avant de pousser
 
-- Syntaxe de l'app : `awk '/<script>/{f=1;next}/<\/script>/{f=0}f' index.html > /tmp/app.js && node --check /tmp/app.js`
-- Syntaxe du connecteur : `npx esbuild supabase/functions/ma-cave-mcp/index.ts --log-level=error > /dev/null`
-- App en local : `python3 -m http.server 8765`, puis Playwright (déjà installé) :
+- **`tests/verifier.sh`** fait tout : syntaxe (app et fonctions), version de l'app, tests des fonctions pures et des copies app / connecteur (`tests/fonctions.test.js`), et l'app dans Chromium avec Supabase simulé (`tests/navigateur.js`). GitHub le relance sur chaque PR : une PR rouge ne se fusionne pas. Détails dans `CLAUDE.md` (section Commandes).
+- Pour regarder une modification de l'écran, en plus : app en local (`python3 -m http.server 8765`), puis Playwright (déjà installé) ; `tests/navigateur.js` montre comment faire :
   - fausse session dans le localStorage (`ma-cave-session` avec un `expires_at` lointain) ;
   - cave de test écrite dans IndexedDB (base `ma-cave`, magasin `kv`, clé `bottles`), puis rechargement ;
   - appels Supabase interceptés (`page.route(/supabase\.co/, …)`) pour simuler des réponses, ou coupés.
 - Toujours regarder les captures (clair et sombre, 390 px de large) avant de conclure.
-- Ne jamais committer les captures ni les scripts de test : les garder hors du dépôt.
+- Ne jamais committer les captures ni les scripts d'essai ponctuels : les garder hors du dépôt (les tests durables vont dans `tests/`).
 
 ---
 
@@ -98,7 +97,6 @@ Romain n'a pas besoin de Supabase pour modifier l'app (`index.html`). Les change
 - **Inscription avec une adresse déjà inscrite** : Supabase n'envoie aucun e-mail. L'app le dit maintenant et oriente vers « Mot de passe oublié ».
 - **E-mails** : ils sont envoyés par Resend depuis `macave@envoi.pstrauss.org`. Les modèles sont dans `supabase/emails/` (à recoller dans Supabase s'ils changent). Les spams restent le premier suspect.
 - **Doublons de vins** : `cleVin()` distingue « Échezeaux » et « Échezeaux Grand Cru ». Un même vin peut donc apparaître deux fois. Ignorer ces mentions dans la clé reste à faire.
-- **Répartition par région** : `regionsDe()` dans le connecteur est plus simple que `regionVin()` dans l'app. Les chiffres vus par Claude peuvent différer légèrement de ceux de l'onglet.
 - **Journal de diagnostic du connecteur** (`journaliser()`) : il est toujours actif. Il ne note que les méthodes et les outils, à alléger un jour.
 - **Grands crus sans la mention « Grand Cru »** (Clos de Vougeot, Chambertin…) : ils sont reconnus par `grandCruParAppellation()`, à utiliser plutôt que `niveauCru()` seul.
 
@@ -108,7 +106,6 @@ Romain n'a pas besoin de Supabase pour modifier l'app (`index.html`). Les change
 
 - Ignorer « Grand Cru » et « 1er Cru » dans `cleVin()` (avec une migration douce des doublons existants).
 - Verser les notes /20 de Claude (`avis`) au catalogue partagé, pour que tout le monde en profite.
-- Aligner `regionsDe()` du connecteur sur `regionVin()` de l'app.
 - Un niveau « village » dans les gros domaines du tri intelligent.
 - Regénérer le guide PDF avec l'onglet Stats et les notes.
 - Alléger le journal de diagnostic du connecteur.

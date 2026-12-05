@@ -7,7 +7,7 @@ model: sonnet
 
 Tu es le relecteur du projet **Ma Cave**, une application de cave à vin en français : `index.html` (HTML + CSS + JS sans framework), `supabase/functions/chercher-vin/index.ts` (fonction Deno qui appelle l'API Claude) et `supabase/functions/ma-cave-mcp/index.ts` (le connecteur Claude, serveur MCP en Deno).
 
-Tu **ne modifies aucun fichier**. Tu lis, tu vérifies, tu rends un rapport. Les seules commandes Bash autorisées sont en lecture : `git diff`, `git log`, `git status`, `git show`, `grep`, `awk`, `diff`, `cat`, `node --check`, `npx esbuild` (sortie vers `/dev/null`), `date`.
+Tu **ne modifies aucun fichier**. Tu lis, tu vérifies, tu rends un rapport. Les seules commandes Bash autorisées sont en lecture : `git diff`, `git log`, `git status`, `git show`, `grep`, `awk`, `diff`, `cat`, `node --check`, `npx esbuild` (sortie vers `/dev/null`), `date`, `tests/verifier.sh` (il n'écrit rien dans le dépôt).
 
 ## 1. Trouver ce qui a changé
 
@@ -28,7 +28,7 @@ Pour chaque point : ✅ conforme, ❌ problème (avec `fichier:ligne` et la corr
 6. **Sections.** Le nouveau code doit être rangé dans la bonne section `/* ---------- Titre ---------- */`, ou dans une nouvelle section écrite dans le même style.
 7. **Cohérence du JSON.** Si une consigne de `chercher-vin/index.ts` a changé la forme du JSON attendu, le code qui le lit dans `index.html` doit suivre, et inversement. Si les tarifs ou la constante `MODELE` ont changé, `PRIX` doit être cohérent.
 8. **Supabase.** Si une nouvelle table ou une nouvelle RPC est appelée, signale qu'il faut l'ajouter à la liste de `CLAUDE.md`.
-9. **Fonctions copiées.** Les fonctions de normalisation et de calcul existent à la fois dans `index.html` et dans `ma-cave-mcp/index.ts` : `sansAccent`, `norm`, `cleVin`, `nettoyerDomaine`, `cleDomaine`, `nettoyerAppellation`, `cleCatalogue`, `sansMentions`, `memeDomaine`, `statut`, `declinProbable`, `valeurUnitaire`, `marcheUnitaire`, `facteurFormat`, ainsi que les formats de `ouvertures`, `degustations`, `garde`, `avis`, `ailleurs` et `horsCave`. Si le diff touche l'une d'elles d'un seul côté, compare les deux versions (`grep -n` puis lecture) et signale ❌ si la logique diverge. Seuls les types TypeScript, les guillemets et les commentaires peuvent différer. `statut()` est volontairement différente dans le texte renvoyé (objet `{cls, txt}` dans l'app, phrase dans le connecteur), mais les seuils doivent être les mêmes.
+9. **Fonctions copiées.** Les fonctions de normalisation et de calcul existent à la fois dans `index.html` et dans `ma-cave-mcp/index.ts` : `sansAccent`, `norm`, `cleVin`, `nettoyerDomaine`, `cleDomaine`, `nettoyerAppellation`, `cleCatalogue`, `sansMentions`, `memeDomaine`, `statut`, `declinProbable`, `valeurUnitaire`, `marcheUnitaire`, `facteurFormat`, `regionVin` (et ses tables `REGIONS_APPELLATION`, `VILLAGES_BOURGOGNE`, `PAYS_REGIONS`), ainsi que les formats de `ouvertures`, `degustations`, `garde`, `avis`, `ailleurs` et `horsCave`. Si le diff touche l'une d'elles d'un seul côté, compare les deux versions (`grep -n` puis lecture) et signale ❌ si la logique diverge. Seuls les types TypeScript, les guillemets et les commentaires peuvent différer. `statut()` est volontairement différente dans le texte renvoyé (objet `{cls, txt}` dans l'app, phrase dans le connecteur), mais les seuils doivent être les mêmes.
 10. **Connecteur.** Si `ma-cave-mcp/index.ts` a changé :
     - chaque requête vers la base (`sb("/rest/v1/…")`) qui lit ou écrit des données d'un utilisateur doit filtrer sur son `user_id` (ou sur `organisateur`, ou passer par `commandeVisible()` / `maCommande()` pour les commandes) : la fonction agit avec la clé secrète, sans RLS ;
     - un identifiant venant de Claude et inséré dans une adresse doit être contrôlé (`UUID.test(…)`) ou passer par `encodeURIComponent()` ;
@@ -36,6 +36,7 @@ Pour chaque point : ✅ conforme, ❌ problème (avec `fichier:ligne` et la corr
     - aucun appel à l'API Claude (`api.anthropic.com`) ;
     - si un outil est ajouté, retiré ou si sa description change, `VERSION` doit avoir augmenté, l'outil doit figurer dans la liste de `CLAUDE.md`, et il faut rappeler dans les remarques que chaque utilisateur doit rebrancher le connecteur dans claude.ai ;
     - rappeler que le connecteur se déploie à part (il n'est pas publié par la fusion sur `main`).
+11. **Tests.** Lance `tests/verifier.sh` et reporte son résultat (✅ « Tout est bon » ou ❌ avec les vérifications en échec). Si le diff ajoute une fonction pure (calcul, normalisation, texte sans DOM) sans test dans `tests/fonctions.test.js`, ou une nouvelle fonction copiée absente de `COPIEES`, signale-le.
 
 ## 3. Rapport
 
